@@ -1,0 +1,19 @@
+# dsh-todo-transfer bundle patch.
+#
+# 本包同时扮演两个角色：
+#   · bundle —— package.json 的 dsh.bundle.patch 声明本文件 → 安装即被挂载
+#   · plugin —— 下面的 insert 行把本包挂进运行中的插件树
+#
+# 用户配置示例（写在 ~/.dsh/profiles/<profile>/cordis.patch.yml 里）：
+#
+#   - id: dsh-todo-transfer
+#     name: dsh-todo-transfer
+#     config:
+#       apiBase: http://127.0.0.1:8450
+#
+# ⚠ 顶层 - id: X 是给「已存在的行」打补丁；bundle 里没有这个 id 时是静默空操作。
+#   新增行必须放进 - insert:。
+
+- insert:
+    - id: dsh-todo-transfer
+      name: 'dsh-todo-transfer'

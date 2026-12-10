@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "待办与传输",
+    "description": "在侧边栏查看今日待办，并与手机互传消息、文件、图片和视频。",
+    "detail": "docs/DETAIL.md"
+  },
+  "tab": {
+    "todo": "待办",
+    "transfer": "传输"
+  }
+}

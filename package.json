@@ -1,0 +1,51 @@
+{
+  "name": "dsh-todo-transfer",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "DSH 侧边栏插件：待办管理 + 设备间文件互传，含 iOS 手势与防缩放优化",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "todo",
+    "file-transfer"
+  ],
+  "license": "MIT",
+  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yangkaimiaoyy/dsh-todo-transfer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yangkaimiaoyy/dsh-todo-transfer/issues"
+  },
+  "homepage": "https://github.com/yangkaimiaoyy/dsh-todo-transfer#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "server"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "platform": "web"
+    }
+  }
+}

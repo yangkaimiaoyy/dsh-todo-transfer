@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "Todo and transfer",
+    "description": "Read today's tasks in the sidebar and exchange messages, files, images and videos with your phone.",
+    "detail": "docs/DETAIL.md"
+  },
+  "tab": {
+    "todo": "Todo",
+    "transfer": "Transfer"
+  }
+}

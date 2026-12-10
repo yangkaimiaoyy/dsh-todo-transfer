@@ -1,0 +1,25 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 运行时数据（后端）
+server/*.db
+server/*.db-shm
+server/*.db-wal
+server/transfer/
+server/.venv/
+server/__pycache__/
+*.pyc
+
+# 备份与临时文件
+*.bak
+*.bak.*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/
+*.swp

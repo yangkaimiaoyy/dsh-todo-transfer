@@ -8,7 +8,7 @@
  * 数据通过 fetch 访问本机 8450（已配置 CORS）。
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-todo-transfer',
+  id: 'dsh-todo-transfer',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -995,7 +995,7 @@ window.__ModuleLoader__.load({
 
     /* ---------------- 插件装配 ---------------- */
 
-    const TYPE_ID = '@local/dsh-todo-transfer';
+    const TYPE_ID = 'dsh-todo-transfer';
     const KIND = 'todo-transfer';
 
     function GuideArtworkTodo() {
@@ -1032,7 +1032,7 @@ window.__ModuleLoader__.load({
           const id = 'dsh-todo-transfer/style'
           if (document.querySelector('style[data-plugin-css="' + id + '"]')) return
           const tag = document.createElement('style')
-          tag.dataset.plugin = '@local/dsh-todo-transfer'
+          tag.dataset.plugin = 'dsh-todo-transfer'
           tag.dataset.pluginCss = id
           tag.textContent = css
           document.head.appendChild(tag)

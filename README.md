@@ -199,6 +199,20 @@ dsh plugin --profile web enable dsh-todo-transfer
 
 客户端代码有 `rev` 哈希，改动后哈希会变，浏览器刷新即生效。
 
+### ⚠ 改包名时必改三处
+
+DSH 的客户端模块加载器按**包名**注册 ID。`package.json` 的 `name`
+与 `client.js` 里的模块 ID 不一致时，模块会被加载但永远匹配不上，
+表现为**侧边栏标签存在、面板内容空白**（`Nothing here can view this kind of content yet`）。
+
+改包名时同步修改：
+
+1. `package.json` → `name`
+2. `client.js` → `window.__ModuleLoader__.load({ id: '...' })`
+3. `client.js` → `const TYPE_ID = '...'`（建议与包名一致）
+
+`cordis.patch.yml` 里的 `- id: <条目id>` 也是独立命名空间，一并核对。
+
 ---
 
 ## License

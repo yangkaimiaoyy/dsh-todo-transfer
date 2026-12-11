@@ -398,6 +398,60 @@ window.__ModuleLoader__.load({
 .dtt-iconBtn.on{background:rgba(10,132,255,.16);color:#0A84FF;
   border-color:transparent}
 .dtt-iconBtn:disabled{opacity:.3;cursor:default}
+
+/* ── iOS 风格「＋」按钮（唯一入口） ── */
+.dtt-plusBtn{width:var(--dtt-ctl);height:var(--dtt-ctl);border-radius:50%;
+  flex:none;cursor:pointer;box-sizing:border-box;
+  background:var(--dsw-alias-bg-layer-2);border:.5px solid var(--dsw-alias-border-l2);
+  color:var(--dsw-alias-label-secondary);
+  display:flex;align-items:center;justify-content:center;
+  transition:background .18s,color .18s,transform .12s}
+.dtt-plusBtn:hover{background:var(--dsw-alias-bg-layer-3);
+  color:var(--dsw-alias-label-primary)}
+.dtt-plusBtn:active{transform:scale(.92)}
+.dtt-plusBtn.open{background:rgba(10,132,255,.16);color:#0A84FF;border-color:transparent}
+.dtt-plusBtn.active{background:rgba(10,132,255,.16);color:#0A84FF;border-color:transparent}
+
+/* ── iOS Action Sheet ── */
+.dtt-sheetMask{position:fixed;inset:0;z-index:9998;
+  background:rgba(0,0,0,.42);backdrop-filter:blur(2px);
+  display:flex;align-items:flex-end;justify-content:center;
+  padding:0 8px calc(env(safe-area-inset-bottom,0px) + 8px);
+  animation:dtt-fadeIn .2s ease}
+@keyframes dtt-fadeIn{from{opacity:0}to{opacity:1}}
+.dtt-sheet{width:100%;max-width:460px;
+  background:var(--dsw-alias-bg-layer-1,#232324);
+  border-radius:14px;overflow:hidden;
+  box-shadow:0 -8px 40px rgba(0,0,0,.4);
+  animation:dtt-sheetUp .28s cubic-bezier(.32,.72,0,1)}
+@keyframes dtt-sheetUp{from{transform:translateY(100%);opacity:.6}
+  to{transform:translateY(0);opacity:1}}
+.dtt-sheetTitle{text-align:center;font-size:12px;font-weight:590;
+  color:var(--dsw-alias-label-tertiary);padding:12px 16px 8px;
+  letter-spacing:-.01em;border-bottom:.5px solid var(--dsw-alias-border-l2)}
+.dtt-sheetItem{width:100%;display:flex;align-items:center;gap:11px;
+  padding:14px 18px;border:0;background:transparent;cursor:pointer;
+  color:var(--dsw-alias-label-primary);font-family:inherit;font-size:15px;
+  text-align:left;font-weight:400;letter-spacing:-.01em;
+  border-bottom:.5px solid var(--dsw-alias-border-l2);
+  transition:background .12s}
+.dtt-sheetItem:last-child{border-bottom:0}
+.dtt-sheetItem:hover{background:var(--dsw-alias-bg-layer-2)}
+.dtt-sheetItem:disabled{opacity:.35;cursor:default}
+.dtt-sheetItem:disabled:hover{background:transparent}
+.dtt-sheetIcon{width:22px;flex:none;text-align:center;
+  font-size:15px;color:#0A84FF;font-weight:600}
+.dtt-sheetItem.cancel{justify-content:center;font-weight:590;
+  color:#0A84FF;font-size:15px;border-top:6px solid var(--dsw-alias-bg-layer-1)}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtt-sheet, .dtt-sheetMask{animation:none}
+}
+/* 手机端：sheet 铺满底部，圆角只在顶部 */
+@media (max-width: 600px) {
+  .dtt-sheetMask{padding:0}
+  .dtt-sheet{max-width:none;border-radius:14px 14px 0 0}
+}
 `;
 
     /* ---------------- 右滑完成气泡（iOS Swipe Actions） ---------------- */
@@ -664,7 +718,57 @@ window.__ModuleLoader__.load({
 
       const openCount = tasks.length;
 
+      // iOS Action Sheet：日期选择
+      const dueSheet = showPicker && h('div', {
+        className: 'dtt-sheetMask',
+        onClick: () => setShowPicker(false),
+      },
+        h('div', { className: 'dtt-sheet', onClick: (e) => e.stopPropagation() },
+          h('div', { className: 'dtt-sheetTitle' }, '设置截止日期'),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => quickDate('today'),
+          }, h('span', { className: 'dtt-sheetIcon' }, '1'), h('span', null, '今天')),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => quickDate('tomorrow'),
+          }, h('span', { className: 'dtt-sheetIcon' }, '2'), h('span', null, '明天')),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => quickDate('weekend'),
+          }, h('span', { className: 'dtt-sheetIcon' }, '3'), h('span', null, '本周末')),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => {
+              setShowPicker(false);
+              setTimeout(() => dateInputRef.current && dateInputRef.current.showPicker
+                ? dateInputRef.current.showPicker()
+                : dateInputRef.current && dateInputRef.current.click(), 60);
+            },
+          }, h('span', { className: 'dtt-sheetIcon' }, '4'), h('span', null, '选择具体日期')),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => {
+              setShowPicker(false);
+              setTimeout(() => timeInputRef.current && timeInputRef.current.showPicker
+                ? timeInputRef.current.showPicker()
+                : timeInputRef.current && timeInputRef.current.click(), 60);
+            },
+          }, h('span', { className: 'dtt-sheetIcon' }, '5'),
+             h('span', null, '时间：' + dueTime)),
+          dueDate && h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => { setDueDate(null); setShowPicker(false); },
+          }, h('span', { className: 'dtt-sheetIcon' }, '×'), h('span', null, '清除日期')),
+          h('button', {
+            className: 'dtt-sheetItem cancel',
+            onClick: () => setShowPicker(false),
+          }, '取消')
+        )
+      );
+
       return h('div', { className: 'dtt-root' },
+        dueSheet,
         h('div', { className: 'dtt-body' },
           err && h('div', { className: 'dtt-err' }, err),
 
@@ -697,51 +801,33 @@ window.__ModuleLoader__.load({
             )
           )
         ),
-        // 截止日期 / 提醒选择条
-        h('div', { className: 'dtt-meta' },
-          dueDate
-            ? h('span', { className: 'dtt-metaLabel' },
-                h('span', null, dueLabel()),
-                h('button', {
-                  className: 'dtt-metaBtn clear',
-                  title: '清除日期与时间',
-                  onClick: () => setDueDate(null),
-                }, '清除')
-              )
-            : (showPicker
-              ? [
-                  h('button', { key: 't', className: 'dtt-metaBtn', onClick: () => quickDate('today') }, '今天'),
-                  h('button', { key: 'm', className: 'dtt-metaBtn', onClick: () => quickDate('tomorrow') }, '明天'),
-                  h('button', { key: 'w', className: 'dtt-metaBtn', onClick: () => quickDate('weekend') }, '本周末'),
-                  h('input', {
-                    key: 'd', ref: dateInputRef, type: 'date', className: 'dtt-metaInput',
-                    onChange: (e) => { if (e.target.value) { setDueDate(e.target.value); setShowPicker(false); } },
-                  }),
-                  h('button', {
-                    key: 'c', className: 'dtt-metaBtn', title: '选具体日期',
-                    onClick: () => dateInputRef.current && dateInputRef.current.showPicker
-                      ? dateInputRef.current.showPicker()
-                      : dateInputRef.current && dateInputRef.current.click(),
-                  }, '日期'),
-                  h('input', {
-                    key: 'tm', ref: timeInputRef, type: 'time', className: 'dtt-metaInput',
-                    value: dueTime, onChange: (e) => setDueTime(e.target.value || '09:00'),
-                  }),
-                  h('button', {
-                    key: 'tmb', className: 'dtt-metaBtn', title: '选时间',
-                    onClick: () => timeInputRef.current && timeInputRef.current.showPicker
-                      ? timeInputRef.current.showPicker()
-                      : timeInputRef.current && timeInputRef.current.click(),
-                  }, dueTime),
-                  h('button', { key: 'x', className: 'dtt-metaBtn clear', onClick: () => setShowPicker(false) }, '收起')
-                ]
-              : [h('button', {
-                  key: 'open', className: 'dtt-metaBtn', onClick: () => setShowPicker(true),
-                  title: '设置截止日期与提醒时间',
-                }, '设置时间')])
-        ),
+        // 截止日期 / 提醒（收进 Action Sheet）
+        dueSheet,
+
+        // 隐藏的原生 input（由 sheet 触发）
+        h('input', {
+          ref: dateInputRef, type: 'date', style: { display: 'none' },
+          onChange: (e) => { if (e.target.value) { setDueDate(e.target.value); } },
+        }),
+        h('input', {
+          ref: timeInputRef, type: 'time', style: { display: 'none' },
+          value: dueTime, onChange: (e) => setDueTime(e.target.value || '09:00'),
+        }),
 
         h('div', { className: 'dtt-foot' },
+          h('button', {
+            className: 'dtt-plusBtn' + (dueDate ? ' active' : ''),
+            title: dueDate ? '已设：' + dueLabel() : '设置截止日期',
+            onClick: () => setShowPicker(true),
+          },
+            h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none' },
+              h('rect', { x: 2, y: 3.5, width: 12, height: 10.5, rx: 2,
+                stroke: 'currentColor', strokeWidth: 1.5 }),
+              h('path', { d: 'M2 7h12', stroke: 'currentColor', strokeWidth: 1.5 }),
+              h('path', { d: 'M5.5 2v2.5M10.5 2v2.5', stroke: 'currentColor',
+                strokeWidth: 1.5, strokeLinecap: 'round' })
+            )
+          ),
           h('textarea', {
             className: 'dtt-input',
             rows: 1,
@@ -772,6 +858,7 @@ window.__ModuleLoader__.load({
       const [selectMode, setSelectMode] = useState(false);
       const [selected, setSelected] = useState(() => new Set());
       const [downloading, setDownloading] = useState(null);   // {done, total, name}
+      const [menuOpen, setMenuOpen] = useState(false);        // Action Sheet
       const bodyRef = useRef(null);
       const fileRef = useRef(null);
 
@@ -998,7 +1085,47 @@ window.__ModuleLoader__.load({
 
       const pickableCount = msgs.filter(downloadable).length;
 
+      // iOS Action Sheet：半透明遮罩 + 底部卡片
+      const actionSheet = menuOpen && h('div', {
+        className: 'dtt-sheetMask',
+        onClick: () => setMenuOpen(false),
+      },
+        h('div', {
+          className: 'dtt-sheet',
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { className: 'dtt-sheetTitle' }, '更多操作'),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => { setMenuOpen(false); fileRef.current && fileRef.current.click(); },
+          },
+            h('span', { className: 'dtt-sheetIcon' }, '↑'),
+            h('span', null, '发送文件')
+          ),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => { setMenuOpen(false); setSelectMode(true); },
+            disabled: pickableCount === 0,
+          },
+            h('span', { className: 'dtt-sheetIcon' }, '↓'),
+            h('span', null, '多选保存' + (pickableCount > 0 ? '（' + pickableCount + ' 个文件）' : '（无可保存项）'))
+          ),
+          h('button', {
+            className: 'dtt-sheetItem',
+            onClick: () => { setMenuOpen(false); switchDevice(); },
+          },
+            h('span', { className: 'dtt-sheetIcon' }, '⇄'),
+            h('span', null, '本机身份：' + (device === 'phone' ? '手机' : '电脑'))
+          ),
+          h('button', {
+            className: 'dtt-sheetItem cancel',
+            onClick: () => setMenuOpen(false),
+          }, '取消')
+        )
+      );
+
       return h('div', { className: 'dtt-root' },
+        actionSheet,
         // 多选下载工具条
         selectMode && h('div', { className: 'dtt-pickBar' },
           h('button', { className: 'dtt-pickBarBtn', onClick: exitSelect }, '取消'),
@@ -1057,22 +1184,24 @@ window.__ModuleLoader__.load({
         ),
 
         h('div', { className: 'dtt-foot' },
+          // iOS 风格：一个「＋」圆钮，点开 Action Sheet 收纳次要操作
           h('button', {
-            className: 'dtt-iconBtn',
-            title: '选择文件',
-            onClick: () => fileRef.current && fileRef.current.click(),
-          }, '＋'),
-          h('button', {
-            className: 'dtt-deviceBtn' + (device === 'phone' ? ' phone' : ''),
-            title: '点击切换本机身份（影响消息方向与来源标签）',
-            onClick: switchDevice,
-          }, device === 'phone' ? '手机' : '电脑'),
-          h('button', {
-            className: 'dtt-iconBtn' + (selectMode ? ' on' : ''),
-            title: selectMode ? '退出多选' : '多选保存文件',
-            onClick: () => (selectMode ? exitSelect() : setSelectMode(true)),
-            disabled: pickableCount === 0,
-          }, '☰'),
+            className: 'dtt-plusBtn' + (menuOpen ? ' open' : ''),
+            title: '更多操作',
+            onClick: () => setMenuOpen((v) => !v),
+          },
+            h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none' },
+              h('path', {
+                d: 'M8 3v10M3 8h10',
+                stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round',
+                style: {
+                  transformOrigin: '8px 8px',
+                  transform: menuOpen ? 'rotate(45deg)' : 'none',
+                  transition: 'transform .2s cubic-bezier(.32,.72,0,1)',
+                },
+              })
+            )
+          ),
           h('input', {
             ref: fileRef, type: 'file', multiple: true,
             style: { display: 'none' }, onChange: onPick,

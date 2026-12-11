@@ -350,6 +350,54 @@ window.__ModuleLoader__.load({
 
 /* 标签页圆点 */
 .dtt-tabDot{width:6px;height:6px;border-radius:50%;background:#FF9F0A;flex:none}
+
+/* ── 多选下载 ── */
+.dtt-pickBar{flex:none;display:flex;align-items:center;gap:8px;
+  padding:8px 12px;margin:0 0 6px;
+  background:var(--dsw-alias-bg-layer-2);border-radius:10px;
+  animation:dtt-slideDown .18s cubic-bezier(.32,.72,0,1)}
+@keyframes dtt-slideDown{from{opacity:0;transform:translateY(-6px)}
+  to{opacity:1;transform:translateY(0)}}
+.dtt-pickBarInfo{flex:1;text-align:center;font-size:12px;font-weight:590;
+  color:var(--dsw-alias-label-secondary);letter-spacing:-.01em;
+  font-variant-numeric:tabular-nums}
+.dtt-pickBarBtn{height:28px;padding:0 12px;border-radius:14px;flex:none;cursor:pointer;
+  border:.5px solid var(--dsw-alias-border-l2);background:transparent;
+  color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12.5px;
+  font-weight:590;letter-spacing:-.01em;transition:all .12s}
+.dtt-pickBarBtn:hover{background:var(--dsw-alias-bg-layer-3);
+  color:var(--dsw-alias-label-primary)}
+.dtt-pickBarBtn.primary{background:#0A84FF;color:#fff;border-color:transparent}
+.dtt-pickBarBtn.primary:hover{opacity:.86}
+.dtt-pickBarBtn:disabled{opacity:.35;cursor:default;background:transparent;
+  color:var(--dsw-alias-label-tertiary)}
+
+/* 可选中项 */
+.dtt-bubWrap.pickable{cursor:pointer;position:relative;
+  transition:opacity .12s}
+.dtt-bubWrap.pickable:active{opacity:.7}
+/* 选中态：气泡整体加描边 */
+.dtt-bubWrap.picked .dtt-bub{
+  box-shadow:0 0 0 2px #0A84FF, 0 0 0 4px rgba(10,132,255,.22)}
+.dtt-bubWrap.picked .dtt-fcard{background:rgba(10,132,255,.2)}
+/* 文字消息在选择模式下置灰 */
+.dtt-bub.dim{opacity:.35}
+
+/* 勾选圈 */
+.dtt-pickDot{position:absolute;top:-5px;left:-5px;z-index:2;
+  width:20px;height:20px;border-radius:50%;flex:none;
+  background:rgba(0,0,0,.45);border:1.5px solid rgba(255,255,255,.85);
+  display:flex;align-items:center;justify-content:center;
+  transition:all .15s cubic-bezier(.34,1.56,.64,1)}
+.dtt-bubWrap.picked .dtt-pickDot{background:#0A84FF;border-color:#0A84FF;
+  transform:scale(1.08)}
+/* 我方消息的勾选圈在右侧 */
+.dtt-msgGroup.down .dtt-pickDot{left:auto;right:-5px}
+
+/* 底部图标按钮激活态 */
+.dtt-iconBtn.on{background:rgba(10,132,255,.16);color:#0A84FF;
+  border-color:transparent}
+.dtt-iconBtn:disabled{opacity:.3;cursor:default}
 `;
 
     /* ---------------- 右滑完成气泡（iOS Swipe Actions） ---------------- */
@@ -720,6 +768,10 @@ window.__ModuleLoader__.load({
       const [zoom, setZoom] = useState(null);
       const [prog, setProg] = useState(null);
       const [device, setDevice] = useState(detectDevice);
+      // 多选下载模式
+      const [selectMode, setSelectMode] = useState(false);
+      const [selected, setSelected] = useState(() => new Set());
+      const [downloading, setDownloading] = useState(null);   // {done, total, name}
       const bodyRef = useRef(null);
       const fileRef = useRef(null);
 
@@ -837,42 +889,135 @@ window.__ModuleLoader__.load({
       }, [msgs]);
 
 
-      const renderItem = (m) => {
-        if (m.kind === 'text') {
-          return h('div', { key: m.id, className: 'dtt-bubWrap' },
-            h('div', { className: 'dtt-bub' }, m.body));
-        }
-        if (m.kind === 'image') {
-          return h('div', { key: m.id, className: 'dtt-bubWrap' },
-            h('div', { className: 'dtt-bub', style: { padding: '5px' } },
-              h('img', {
-                className: 'dtt-mimg', src: API + m.url, loading: 'lazy',
-                onClick: () => setZoom(API + m.url),
-              })));
-        }
-        if (m.kind === 'video') {
-          return h('div', { key: m.id, className: 'dtt-bubWrap' },
-            h('div', { className: 'dtt-bub', style: { padding: '5px' } },
-              h('video', {
-                className: 'dtt-mvid', src: API + m.url,
-                controls: true, playsInline: true, preload: 'metadata',
-              })));
-        }
-        return h('div', { key: m.id, className: 'dtt-bubWrap' },
-          h('div', { className: 'dtt-bub', style: { padding: '5px' } },
-            h('a', {
-              className: 'dtt-fcard', href: API + m.url,
-              download: m.fileName, target: '_blank', rel: 'noreferrer',
-            },
-              h('div', { className: 'dtt-ficon' }, iconOf(m.fileName)),
-              h('div', { className: 'dtt-finfo' },
-                h('div', { className: 'dtt-fname' }, m.fileName),
-                h('div', { className: 'dtt-fsize' }, fmtBytes(m.size))
-              )
-            )));
+      // ── 多选下载 ──
+      // 可下载项：有 url 的（文件/图片/视频）；纯文字不可下载
+      const downloadable = (m) => Boolean(m.url);
+
+      const toggleSelect = (id) => {
+        setSelected((prev) => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id); else next.add(id);
+          return next;
+        });
       };
 
+      const selectAll = () => {
+        const ids = msgs.filter(downloadable).map((m) => m.id);
+        setSelected((prev) => {
+          const allSelected = ids.length > 0 && ids.every((id) => prev.has(id));
+          return allSelected ? new Set() : new Set(ids);
+        });
+      };
+
+      const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
+
+      // 串行下载：浏览器不允许并发触发多个下载，必须逐个 + 间隔
+      const downloadSelected = async () => {
+        const items = msgs.filter((m) => selected.has(m.id) && downloadable(m));
+        if (items.length === 0) return;
+        setDownloading({ done: 0, total: items.length, name: '' });
+        for (let i = 0; i < items.length; i++) {
+          const m = items[i];
+          setDownloading({ done: i, total: items.length, name: m.fileName || ('图片' + (i + 1)) });
+          try {
+            // 用 fetch + blob 确保是「保存」而不是「在新标签打开」
+            const res = await fetch(API + m.url, { cache: 'no-store' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = m.fileName || ('download-' + (i + 1));
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+          } catch (e) {
+            console.warn('[todo-transfer] 下载失败:', m.fileName, e);
+          }
+          // 间隔：Chrome 对连续下载有频率限制，太快会被静默拦截
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        setDownloading({ done: items.length, total: items.length, name: '' });
+        setTimeout(() => { setDownloading(null); exitSelect(); }, 700);
+      };
+
+      const renderItem = (m) => {
+        const canPick = downloadable(m);
+        const isPicked = selected.has(m.id);
+        const picking = selectMode && canPick;
+
+        // 选择模式下的外层包裹：点击切换选中，并浮出勾选圈
+        const wrap = (child) => h('div', {
+          key: m.id,
+          className: 'dtt-bubWrap' + (picking ? ' pickable' : '')
+            + (isPicked ? ' picked' : ''),
+          onClick: picking ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(m.id); } : undefined,
+        },
+          picking && h('span', { className: 'dtt-pickDot' },
+            isPicked ? h('svg', { width: 11, height: 9, viewBox: '0 0 11 9', fill: 'none' },
+              h('path', { d: 'M1 4.5L4 7.5L10 1', stroke: '#fff', strokeWidth: 1.9,
+                strokeLinecap: 'round', strokeLinejoin: 'round' })) : null
+          ),
+          child
+        );
+
+        if (m.kind === 'text') {
+          // 文字消息不可下载，选择模式下置灰不可选
+          return wrap(h('div', {
+            className: 'dtt-bub' + (selectMode ? ' dim' : ''),
+          }, m.body));
+        }
+        if (m.kind === 'image') {
+          return wrap(h('div', { className: 'dtt-bub', style: { padding: '5px' } },
+            h('img', {
+              className: 'dtt-mimg', src: API + m.url, loading: 'lazy',
+              onClick: picking ? undefined : () => setZoom(API + m.url),
+            })));
+        }
+        if (m.kind === 'video') {
+          return wrap(h('div', { className: 'dtt-bub', style: { padding: '5px' } },
+            h('video', {
+              className: 'dtt-mvid', src: API + m.url,
+              controls: !picking, playsInline: true, preload: 'metadata',
+            })));
+        }
+        return wrap(h('div', { className: 'dtt-bub', style: { padding: '5px' } },
+          h('a', {
+            className: 'dtt-fcard', href: picking ? undefined : (API + m.url),
+            download: m.fileName, target: '_blank', rel: 'noreferrer',
+            onClick: picking ? (e) => e.preventDefault() : undefined,
+          },
+            h('div', { className: 'dtt-ficon' }, iconOf(m.fileName)),
+            h('div', { className: 'dtt-finfo' },
+              h('div', { className: 'dtt-fname' }, m.fileName),
+              h('div', { className: 'dtt-fsize' }, fmtBytes(m.size))
+            )
+          )));
+      };
+
+      const pickableCount = msgs.filter(downloadable).length;
+
       return h('div', { className: 'dtt-root' },
+        // 多选下载工具条
+        selectMode && h('div', { className: 'dtt-pickBar' },
+          h('button', { className: 'dtt-pickBarBtn', onClick: exitSelect }, '取消'),
+          h('span', { className: 'dtt-pickBarInfo' },
+            downloading
+              ? (downloading.done < downloading.total
+                  ? '正在保存 ' + (downloading.done + 1) + '/' + downloading.total
+                  : '完成 ' + downloading.total + ' 个')
+              : '已选 ' + selected.size + ' 个'
+          ),
+          h('button', { className: 'dtt-pickBarBtn', onClick: selectAll },
+            selected.size > 0 && selected.size >= pickableCount ? '全不选' : '全选'),
+          h('button', {
+            className: 'dtt-pickBarBtn primary',
+            onClick: downloadSelected,
+            disabled: selected.size === 0 || Boolean(downloading),
+          }, '保存到本地')
+        ),
+
         h('div', { className: 'dtt-body', ref: bodyRef },
           err && h('div', { className: 'dtt-err' }, err),
 
@@ -922,6 +1067,12 @@ window.__ModuleLoader__.load({
             title: '点击切换本机身份（影响消息方向与来源标签）',
             onClick: switchDevice,
           }, device === 'phone' ? '手机' : '电脑'),
+          h('button', {
+            className: 'dtt-iconBtn' + (selectMode ? ' on' : ''),
+            title: selectMode ? '退出多选' : '多选保存文件',
+            onClick: () => (selectMode ? exitSelect() : setSelectMode(true)),
+            disabled: pickableCount === 0,
+          }, '☰'),
           h('input', {
             ref: fileRef, type: 'file', multiple: true,
             style: { display: 'none' }, onChange: onPick,

@@ -1032,74 +1032,141 @@ window.__ModuleLoader__.load({
 
       const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
 
-      // ── 多选保存：后端打包 zip，一次流式下载 ──
-      // 改前：逐个 <a download> 触发，Chrome 会静默拦截第 2 个以后的同源下载，
-      //       必须 400ms 间隔，20 个文件要 10 秒还要挨个弹窗。
-      // 改后：一个 POST 拿 zip 流，用 XHR 读真实字节进度，单次响应不受限速。
+      // ── 多选保存：双模式 ──
+      // 桌面（Chrome/Edge 支持 File System Access）→ 选文件夹，并行写入，零弹窗
+      // 手机（iOS WebKit 不支持）            → 后端打包 zip，一次响应
+      const canUseFsApi = typeof window !== 'undefined'
+        && typeof window.showDirectoryPicker === 'function'
+        && !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+
+      // 模式 A：目录直写
+      const saveToDirectory = async (items) => {
+        let dirHandle;
+        try {
+          dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (e) {
+          if (e && e.name === 'AbortError') return false;   // 用户取消
+          throw e;
+        }
+
+        setDownloading({ done: 0, total: items.length, pct: 0, speed: 0, mode: 'fs' });
+        let done = 0, bytes = 0;
+        const t0 = Date.now();
+
+        // 并行下载、逐块写盘；并发 4 条，兼顾速度与目录句柄压力
+        const CONCURRENCY = 4;
+        let cursor = 0;
+        const worker = async () => {
+          while (true) {
+            const idx = cursor++;
+            if (idx >= items.length) return;
+            const m = items[idx];
+            try {
+              const res = await fetch(API + m.url, { cache: 'no-store' });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              // 边下边写，避免大文件全量驻留内存
+              const reader = res.body && res.body.getReader
+                ? res.body.getReader() : null;
+              const fh = await dirHandle.getFileHandle(m.fileName || ('file-' + idx), { create: true });
+              const w = await fh.createWritable();
+              if (reader) {
+                while (true) {
+                  const { done: rdone, value } = await reader.read();
+                  if (rdone) break;
+                  await w.write(value);
+                  bytes += value.byteLength;
+                  const elapsed = (Date.now() - t0) / 1000;
+                  setDownloading((d) => d && {
+                    ...d,
+                    pct: Math.round(((idx + 0.5) / items.length) * 100),
+                    speed: elapsed > 0 ? bytes / elapsed : 0,
+                  });
+                }
+              } else {
+                const blob = await res.blob();
+                await w.write(blob);
+                bytes += blob.size;
+              }
+              await w.close();
+            } catch (e) {
+              console.warn('[todo-transfer] 写入失败:', m.fileName, e);
+            }
+            done += 1;
+            setDownloading((d) => d && {
+              ...d,
+              done,
+              pct: Math.round((done / items.length) * 100),
+            });
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
+
+        const elapsed = (Date.now() - t0) / 1000;
+        setDownloading({ done: items.length, total: items.length, pct: 100,
+          speed: elapsed > 0 ? bytes / elapsed : 0, mode: 'fs' });
+        return true;
+      };
+
+      // 模式 B：后端打包 zip
+      const saveAsZip = async (items) => {
+        const ids = items.map((m) => m.id);
+        setDownloading({ done: 0, total: items.length, pct: 0, speed: 0, mode: 'zip' });
+
+        const blob = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', API + '/api/transfer/zip');
+          xhr.responseType = 'blob';
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          let lastLoaded = 0;
+          let lastTs = Date.now();
+          xhr.onprogress = (e) => {
+            if (!e.lengthComputable) {
+              setDownloading((d) => d && { ...d, pct: 50 });
+              return;
+            }
+            const pct = Math.round((e.loaded / e.total) * 100);
+            const now = Date.now();
+            const dt = (now - lastTs) / 1000;
+            let speed = 0;
+            if (dt > 0.3) {
+              speed = (e.loaded - lastLoaded) / dt;
+              lastLoaded = e.loaded;
+              lastTs = now;
+            }
+            setDownloading((d) => d && { ...d, pct, speed: speed || (d && d.speed) || 0 });
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+            else reject(new Error('HTTP ' + xhr.status));
+          };
+          xhr.onerror = () => reject(new Error('network'));
+          xhr.send(JSON.stringify({ ids }));
+        });
+
+        const url = URL.createObjectURL(blob);
+        const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'transfer-' + stamp + '-' + items.length + 'files.zip';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
+        setDownloading({ done: items.length, total: items.length, pct: 100, speed: 0, mode: 'zip' });
+        return true;
+      };
+
       const downloadSelected = async () => {
         const items = msgs.filter((m) => selected.has(m.id) && downloadable(m));
         if (items.length === 0) return;
-
-        const ids = items.map((m) => m.id);
-        setDownloading({ done: 0, total: items.length, pct: 0, speed: 0 });
-
         try {
-          const blob = await new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', API + '/api/transfer/zip');
-            xhr.responseType = 'blob';
-            xhr.setRequestHeader('Content-Type', 'application/json');
-
-            let lastLoaded = 0;
-            let lastTs = Date.now();
-            xhr.upload.onprogress = () => {};  // 只有很小的 JSON 上行
-            xhr.onprogress = (e) => {
-              if (!e.lengthComputable) {
-                setDownloading((d) => d && { ...d, pct: 50 });
-                return;
-              }
-              const pct = Math.round((e.loaded / e.total) * 100);
-              const now = Date.now();
-              const dt = (now - lastTs) / 1000;
-              let speed = 0;
-              if (dt > 0.3) {
-                speed = (e.loaded - lastLoaded) / dt;
-                lastLoaded = e.loaded;
-                lastTs = now;
-              }
-              setDownloading((d) => d && {
-                ...d, pct,
-                speed: speed || (d && d.speed) || 0,
-              });
-            };
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
-              else reject(new Error('HTTP ' + xhr.status));
-            };
-            xhr.onerror = () => reject(new Error('network'));
-            xhr.send(JSON.stringify({ ids }));
-          });
-
-          // 触发保存
-          const url = URL.createObjectURL(blob);
-          const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'transfer-' + stamp + '-' + items.length + 'files.zip';
-          a.style.display = 'none';
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-          }, 2000);
-
-          setDownloading({ done: items.length, total: items.length, pct: 100, speed: 0 });
+          const ok = canUseFsApi ? await saveToDirectory(items) : await saveAsZip(items);
+          if (!ok) { setDownloading(null); return; }   // 用户取消选目录
           setTimeout(() => { setDownloading(null); exitSelect(); }, 900);
         } catch (e) {
-          console.warn('[todo-transfer] 打包下载失败:', e);
+          console.warn('[todo-transfer] 保存失败:', e);
           setDownloading(null);
-          alert('打包下载失败：' + (e && e.message ? e.message : '未知错误'));
+          alert('保存失败：' + (e && e.message ? e.message : '未知错误'));
         }
       };
 
@@ -1216,7 +1283,9 @@ window.__ModuleLoader__.load({
               downloading
                 ? (downloading.pct >= 100
                     ? '已保存 ' + downloading.total + ' 个文件'
-                    : '打包中 ' + downloading.pct + '%')
+                    : (downloading.mode === 'fs'
+                        ? '写入中 ' + downloading.done + '/' + downloading.total
+                        : '打包中 ' + downloading.pct + '%'))
                 : '已选 ' + selected.size + ' 个'
             ),
             downloading
@@ -1227,7 +1296,9 @@ window.__ModuleLoader__.load({
               className: 'dtt-pickBarBtn primary',
               onClick: downloadSelected,
               disabled: selected.size === 0 || Boolean(downloading),
-            }, downloading ? '打包中…' : '打包下载')
+            }, downloading
+                ? (downloading.mode === 'fs' ? '保存中…' : '打包中…')
+                : (canUseFsApi ? '保存到文件夹' : '打包下载'))
           ),
           // 下半行：进度条 + 速度
           downloading && h('div', { className: 'dtt-pickProg' },

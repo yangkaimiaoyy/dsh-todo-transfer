@@ -151,6 +151,7 @@ TODO_HOST=0.0.0.0 python server.py
 | `POST` | `/api/transfer/upload` | 上传文件（multipart，`file` + `direction`） |
 | `GET` | `/api/transfer/file/{id}` | 下载/预览文件 |
 | `DELETE` | `/api/transfer/messages/{id}` | 删除消息 |
+| `POST` | `/api/transfer/zip` | 打包下载（body: `{ids: [...]}`，返回 zip 流，上限 500 个文件） |
 | `GET` | `/api/transfer/stats` | 消息数 / 文件数 / 总字节 |
 
 `direction`：`up` = 手机发往电脑，`down` = 电脑发往手机。

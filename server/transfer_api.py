@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """传输模块：FastAPI 路由"""
-import os, pathlib, uuid, mimetypes, urllib.parse
+import os, pathlib, uuid, mimetypes, urllib.parse, io, zipfile, re
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
 from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 
@@ -102,6 +102,74 @@ def del_message(mid: str):
         raise HTTPException(404, "not found")
     T.delete_message(mid)
     return {"ok": True}
+
+
+@router.post("/zip")
+async def make_zip(req: Request):
+    """把选中的消息文件打包成一个 zip，一次流式下载。
+
+    请求体: {"ids": ["<msg-id>", ...]}
+    返回:   application/zip 流
+
+    为什么这么做：浏览器限制连续的程序化下载（Chrome 会静默拦截第 2 个以后的
+    同源下载），逐个下载既慢又不可靠。一次 zip 只有一个 HTTP 响应，不受限速，
+    还能拿到真实的 Content-Length 做进度条。
+    """
+    try:
+        body = await req.json()
+    except Exception:
+        raise HTTPException(400, "invalid json")
+    ids = body.get("ids") or []
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(400, "ids required")
+    if len(ids) > 500:
+        raise HTTPException(413, "too many files (max 500)")
+
+    # 收集实际存在的文件
+    entries = []
+    for mid in ids:
+        m = T.get_message(str(mid))
+        if not m or m["deleted"] or not m["stored_name"]:
+            continue
+        p = T.path_of(m["id"])
+        if p and p.exists():
+            entries.append((m, p))
+    if not entries:
+        raise HTTPException(404, "no files to zip")
+
+    # 内存打包（单次上限 512MB 未压缩，超了浏览器本来也下不动）
+    buf = io.BytesIO()
+    used = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for m, path in entries:
+            name = m["file_name"] or path.name
+            # 去重：同名加 -1 -2 后缀
+            base, dot, ext = name.rpartition(".")
+            if not dot:
+                base, ext = name, ""
+            candidate = name
+            n = 1
+            while candidate in used:
+                candidate = f"{base}-{n}{'.' + ext if ext else ''}"
+                n += 1
+            used.add(candidate)
+            zf.write(path, arcname=candidate)
+
+    data = buf.getvalue()
+    # 文件名带时间戳，避免覆盖
+    from datetime import datetime
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    fn = f"transfer-{stamp}-{len(entries)}files.zip"
+    quoted = urllib.parse.quote(fn)
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
+            "Content-Length": str(len(data)),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/stats")

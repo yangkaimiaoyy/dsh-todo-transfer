@@ -48,6 +48,14 @@ window.__ModuleLoader__.load({
       return (i === 0 ? v : v.toFixed(1)) + ' ' + u[i];
     }
 
+    function fmtSpeed(bytesPerSec) {
+      if (!bytesPerSec || bytesPerSec <= 0) return '';
+      const u = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+      let i = 0, v = bytesPerSec;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return (i === 0 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+    }
+
     function fmtTime(iso) {
       if (!iso) return '';
       const d = new Date(iso);
@@ -352,10 +360,23 @@ window.__ModuleLoader__.load({
 .dtt-tabDot{width:6px;height:6px;border-radius:50%;background:#FF9F0A;flex:none}
 
 /* ── 多选下载 ── */
-.dtt-pickBar{flex:none;display:flex;align-items:center;gap:8px;
-  padding:8px 12px;margin:0 0 6px;
-  background:var(--dsw-alias-bg-layer-2);border-radius:10px;
-  animation:dtt-slideDown .18s cubic-bezier(.32,.72,0,1)}
+.dtt-pickBar{flex:none;display:flex;flex-direction:column;gap:0;
+  padding:9px 12px;margin:0 0 6px;
+  background:var(--dsw-alias-bg-layer-2);border-radius:11px;
+  animation:dtt-slideDown .18s cubic-bezier(.32,.72,0,1);
+  transition:padding .2s}
+.dtt-pickBar.busy{padding-bottom:11px}
+.dtt-pickBarRow{display:flex;align-items:center;gap:8px;width:100%}
+
+/* 打包进度 */
+.dtt-pickProg{margin-top:9px;animation:dtt-fadeIn .2s ease}
+.dtt-pickProgTrack{height:3px;border-radius:2px;overflow:hidden;
+  background:var(--dsw-alias-bg-layer-3)}
+.dtt-pickProgFill{height:100%;border-radius:2px;background:#0A84FF;
+  width:0;transition:width .25s cubic-bezier(.25,.1,.25,1)}
+.dtt-pickProgMeta{display:flex;justify-content:space-between;margin-top:5px;
+  font-size:10.5px;color:var(--dsw-alias-label-tertiary);
+  font-variant-numeric:tabular-nums;letter-spacing:.01em}
 @keyframes dtt-slideDown{from{opacity:0;transform:translateY(-6px)}
   to{opacity:1;transform:translateY(0)}}
 .dtt-pickBarInfo{flex:1;text-align:center;font-size:12px;font-weight:590;
@@ -375,6 +396,13 @@ window.__ModuleLoader__.load({
 /* 可选中项 */
 .dtt-bubWrap.pickable{cursor:pointer;position:relative;
   transition:opacity .12s}
+/* 选择行：圈 + 气泡 横向排布，圈垂直居中 */
+.dtt-pickRow{display:flex;align-items:center;gap:0;
+  transition:gap .16s cubic-bezier(.32,.72,0,1)}
+.dtt-pickRow.picking{gap:7px}
+.dtt-pickRow > .dtt-bub,.dtt-pickRow > .dtt-bub[style]{max-width:none}
+/* 选中时气泡不收缩，保持原宽 */
+.dtt-pickRow.picking > .dtt-bub{flex:0 1 auto;min-width:0}
 .dtt-bubWrap.pickable:active{opacity:.7}
 /* 选中态：气泡整体加描边 */
 .dtt-bubWrap.picked .dtt-bub{
@@ -384,15 +412,21 @@ window.__ModuleLoader__.load({
 .dtt-bub.dim{opacity:.35}
 
 /* 勾选圈 */
-.dtt-pickDot{position:absolute;top:-5px;left:-5px;z-index:2;
-  width:20px;height:20px;border-radius:50%;flex:none;
-  background:rgba(0,0,0,.45);border:1.5px solid rgba(255,255,255,.85);
+/* 勾选圈：随气泡排版、垂直居中、贴气泡内侧（iOS 相册编辑模式） */
+.dtt-pickDot{width:19px;height:19px;border-radius:50%;flex:none;
+  background:rgba(255,255,255,.14);
+  border:1.5px solid rgba(255,255,255,.55);
   display:flex;align-items:center;justify-content:center;
-  transition:all .15s cubic-bezier(.34,1.56,.64,1)}
+  margin-right:2px;
+  transition:background .16s, border-color .16s, transform .16s cubic-bezier(.34,1.56,.64,1)}
 .dtt-bubWrap.picked .dtt-pickDot{background:#0A84FF;border-color:#0A84FF;
-  transform:scale(1.08)}
-/* 我方消息的勾选圈在右侧 */
-.dtt-msgGroup.down .dtt-pickDot{left:auto;right:-5px}
+  transform:scale(1.06)}
+/* 我方蓝色气泡上的圈：白底描边更清楚 */
+.dtt-msgGroup.down .dtt-pickDot{background:rgba(255,255,255,.22);
+  border-color:rgba(255,255,255,.75)}
+.dtt-msgGroup.down .dtt-bubWrap.picked .dtt-pickDot{
+  background:#fff;border-color:#fff}
+.dtt-msgGroup.down .dtt-bubWrap.picked .dtt-pickDot svg path{stroke:#0A84FF}
 
 /* 底部图标按钮激活态 */
 .dtt-iconBtn.on{background:rgba(10,132,255,.16);color:#0A84FF;
@@ -998,35 +1032,75 @@ window.__ModuleLoader__.load({
 
       const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
 
-      // 串行下载：浏览器不允许并发触发多个下载，必须逐个 + 间隔
+      // ── 多选保存：后端打包 zip，一次流式下载 ──
+      // 改前：逐个 <a download> 触发，Chrome 会静默拦截第 2 个以后的同源下载，
+      //       必须 400ms 间隔，20 个文件要 10 秒还要挨个弹窗。
+      // 改后：一个 POST 拿 zip 流，用 XHR 读真实字节进度，单次响应不受限速。
       const downloadSelected = async () => {
         const items = msgs.filter((m) => selected.has(m.id) && downloadable(m));
         if (items.length === 0) return;
-        setDownloading({ done: 0, total: items.length, name: '' });
-        for (let i = 0; i < items.length; i++) {
-          const m = items[i];
-          setDownloading({ done: i, total: items.length, name: m.fileName || ('图片' + (i + 1)) });
-          try {
-            // 用 fetch + blob 确保是「保存」而不是「在新标签打开」
-            const res = await fetch(API + m.url, { cache: 'no-store' });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const blob = await res.blob();
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = m.fileName || ('download-' + (i + 1));
-            a.style.display = 'none';
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
-          } catch (e) {
-            console.warn('[todo-transfer] 下载失败:', m.fileName, e);
-          }
-          // 间隔：Chrome 对连续下载有频率限制，太快会被静默拦截
-          await new Promise((r) => setTimeout(r, 400));
+
+        const ids = items.map((m) => m.id);
+        setDownloading({ done: 0, total: items.length, pct: 0, speed: 0 });
+
+        try {
+          const blob = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', API + '/api/transfer/zip');
+            xhr.responseType = 'blob';
+            xhr.setRequestHeader('Content-Type', 'application/json');
+
+            let lastLoaded = 0;
+            let lastTs = Date.now();
+            xhr.upload.onprogress = () => {};  // 只有很小的 JSON 上行
+            xhr.onprogress = (e) => {
+              if (!e.lengthComputable) {
+                setDownloading((d) => d && { ...d, pct: 50 });
+                return;
+              }
+              const pct = Math.round((e.loaded / e.total) * 100);
+              const now = Date.now();
+              const dt = (now - lastTs) / 1000;
+              let speed = 0;
+              if (dt > 0.3) {
+                speed = (e.loaded - lastLoaded) / dt;
+                lastLoaded = e.loaded;
+                lastTs = now;
+              }
+              setDownloading((d) => d && {
+                ...d, pct,
+                speed: speed || (d && d.speed) || 0,
+              });
+            };
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+              else reject(new Error('HTTP ' + xhr.status));
+            };
+            xhr.onerror = () => reject(new Error('network'));
+            xhr.send(JSON.stringify({ ids }));
+          });
+
+          // 触发保存
+          const url = URL.createObjectURL(blob);
+          const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'transfer-' + stamp + '-' + items.length + 'files.zip';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          }, 2000);
+
+          setDownloading({ done: items.length, total: items.length, pct: 100, speed: 0 });
+          setTimeout(() => { setDownloading(null); exitSelect(); }, 900);
+        } catch (e) {
+          console.warn('[todo-transfer] 打包下载失败:', e);
+          setDownloading(null);
+          alert('打包下载失败：' + (e && e.message ? e.message : '未知错误'));
         }
-        setDownloading({ done: items.length, total: items.length, name: '' });
-        setTimeout(() => { setDownloading(null); exitSelect(); }, 700);
       };
 
       const renderItem = (m) => {
@@ -1035,18 +1109,24 @@ window.__ModuleLoader__.load({
         const picking = selectMode && canPick;
 
         // 选择模式下的外层包裹：点击切换选中，并浮出勾选圈
-        const wrap = (child) => h('div', {
+        // 气泡容器：选择模式下变成「圈 + 内容」的横向布局
+        const wrap = (child, isFileCard) => h('div', {
           key: m.id,
           className: 'dtt-bubWrap' + (picking ? ' pickable' : '')
             + (isPicked ? ' picked' : ''),
           onClick: picking ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(m.id); } : undefined,
         },
-          picking && h('span', { className: 'dtt-pickDot' },
-            isPicked ? h('svg', { width: 11, height: 9, viewBox: '0 0 11 9', fill: 'none' },
-              h('path', { d: 'M1 4.5L4 7.5L10 1', stroke: '#fff', strokeWidth: 1.9,
-                strokeLinecap: 'round', strokeLinejoin: 'round' })) : null
-          ),
-          child
+          h('div', {
+            className: 'dtt-pickRow' + (picking ? ' picking' : '')
+              + (isFileCard ? ' card' : ''),
+          },
+            picking && h('span', { className: 'dtt-pickDot' },
+              isPicked ? h('svg', { width: 11, height: 9, viewBox: '0 0 11 9', fill: 'none' },
+                h('path', { d: 'M1 4.5L4 7.5L10 1', stroke: '#fff', strokeWidth: 1.9,
+                  strokeLinecap: 'round', strokeLinejoin: 'round' })) : null
+            ),
+            child
+          )
         );
 
         if (m.kind === 'text') {
@@ -1127,22 +1207,43 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dtt-root' },
         actionSheet,
         // 多选下载工具条
-        selectMode && h('div', { className: 'dtt-pickBar' },
-          h('button', { className: 'dtt-pickBarBtn', onClick: exitSelect }, '取消'),
-          h('span', { className: 'dtt-pickBarInfo' },
+        selectMode && h('div', { className: 'dtt-pickBar' + (downloading ? ' busy' : '') },
+          // 上半行：操作按钮
+          h('div', { className: 'dtt-pickBarRow' },
+            h('button', { className: 'dtt-pickBarBtn', onClick: exitSelect,
+              disabled: Boolean(downloading) }, '取消'),
+            h('span', { className: 'dtt-pickBarInfo' },
+              downloading
+                ? (downloading.pct >= 100
+                    ? '已保存 ' + downloading.total + ' 个文件'
+                    : '打包中 ' + downloading.pct + '%')
+                : '已选 ' + selected.size + ' 个'
+            ),
             downloading
-              ? (downloading.done < downloading.total
-                  ? '正在保存 ' + (downloading.done + 1) + '/' + downloading.total
-                  : '完成 ' + downloading.total + ' 个')
-              : '已选 ' + selected.size + ' 个'
+              ? null
+              : h('button', { className: 'dtt-pickBarBtn', onClick: selectAll },
+                  selected.size > 0 && selected.size >= pickableCount ? '全不选' : '全选'),
+            h('button', {
+              className: 'dtt-pickBarBtn primary',
+              onClick: downloadSelected,
+              disabled: selected.size === 0 || Boolean(downloading),
+            }, downloading ? '打包中…' : '打包下载')
           ),
-          h('button', { className: 'dtt-pickBarBtn', onClick: selectAll },
-            selected.size > 0 && selected.size >= pickableCount ? '全不选' : '全选'),
-          h('button', {
-            className: 'dtt-pickBarBtn primary',
-            onClick: downloadSelected,
-            disabled: selected.size === 0 || Boolean(downloading),
-          }, '保存到本地')
+          // 下半行：进度条 + 速度
+          downloading && h('div', { className: 'dtt-pickProg' },
+            h('div', { className: 'dtt-pickProgTrack' },
+              h('div', {
+                className: 'dtt-pickProgFill',
+                style: { width: Math.max(2, downloading.pct) + '%' },
+              })
+            ),
+            h('div', { className: 'dtt-pickProgMeta' },
+              h('span', null, downloading.total + ' 个文件'),
+              h('span', null, downloading.speed > 0
+                ? fmtSpeed(downloading.speed)
+                : '')
+            )
+          )
         ),
 
         h('div', { className: 'dtt-body', ref: bodyRef },

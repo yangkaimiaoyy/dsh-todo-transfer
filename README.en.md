@@ -150,6 +150,7 @@ The plugin calls these endpoints; you can also use them directly:
 | `POST` | `/api/transfer/upload` | Upload file (multipart: `file` + `direction`) |
 | `GET` | `/api/transfer/file/{id}` | Download / preview |
 | `DELETE` | `/api/transfer/messages/{id}` | Delete message |
+| `POST` | `/api/transfer/zip` | Bundle selected files (body: `{ids: [...]}`, returns a zip stream, max 500 files) |
 | `GET` | `/api/transfer/stats` | Message / file / byte counts |
 
 `direction`: `up` = phone → computer, `down` = computer → phone.
